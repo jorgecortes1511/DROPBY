@@ -40,7 +40,7 @@ function tallasDe(p){ const d = p.tallas && typeof p.tallas === 'object' ? p.tal
 const stockDe = p => Object.values(tallasDe(p)).reduce((a, b) => a + b, 0);
 const tallasTxt = (p, conPz, soloDisp) => Object.entries(tallasDe(p)).filter(([, n]) => n > 0 || !soloDisp).map(([t, n]) => conPz ? `${tNom(t)} ${n}` : tNom(t)).join(' · ');
 const fotosDe = p => Array.isArray(p.imgs) ? p.imgs.filter(Boolean) : (p.imgId ? [p.imgId] : []);
-const imgUrl = id => '_blob/' + encodeURIComponent(id);
+const imgUrl = id => '_blob/' + encodeURIComponent(id) + (window.__fv ? '?v=' + window.__fv : '');
 const may = p => +p.precioMayoreo > 0 ? +p.precioMayoreo : Math.round((+p.precio || 0) * (1 - (+CFG.desc || 0) / 100));
 const estado = m => m == null ? '' : m < 0 ? 'bad' : m < (+CFG.marg || 0) / 100 ? 'warn' : 'ok';
 const genDe = p => GENEROS.includes(p.genero) ? p.genero : 'Unisex';
@@ -57,6 +57,9 @@ function falla(e){ const c = e && e.code; toast(c === 'quota_exceeded' ? 'Se lle
 let cfgT; function saveCfg(){ clearTimeout(cfgT); cfgT = setTimeout(async () => { if (db) try { await db.doc('config/general').set(JSON.parse(JSON.stringify(CFG))); } catch (e) { falla(e); } }, 500); }
 async function setTallas(p, d){ const q = {...p, tallas:{...d}}; q.stock = stockDe(q); q.talla = Object.keys(d).map(tNom).join(', '); await put('P', q); return q; }
 async function moverTalla(pid, t, delta){ const p = S.P.find(x => x.id === pid); if (!p) return; const d = tallasDe(p); if (!(t in d)) { t = Object.keys(d)[0] || 'UNITALLA'; d[t] = d[t] || 0; }
+  const guardado = p.tallas && typeof p.tallas === 'object' && t in p.tallas;
+  if (db && db.incTalla && guardado && d[t] + delta >= 0) { // suma/resta exacta aunque se venda en dos dispositivos sin internet
+    d[t] = d[t] + delta; const q = {...p, tallas:{...d}}; q.stock = stockDe(q); const i = S.P.findIndex(x => x.id === pid); S.P[i] = q; db.incTalla(pid, t, delta); return; }
   d[t] = Math.max(0, d[t] + delta); await setTallas(p, d); }
 
 /* ================================================================ render general */
@@ -84,6 +87,7 @@ function route(){ const h = location.hash.slice(1); vista = ['catalogo','inventa
   document.querySelectorAll('#nav a').forEach(a => a.getAttribute('href') === '#' + vista ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   renderNow(); if (vista === 'ventas') { tallasVenta(); precioSug(); } }
 addEventListener('hashchange', route);
+addEventListener('dropby-fotos', () => render());
 
 /* ================================================================ catálogo */
 function rCat(){
@@ -174,7 +178,7 @@ function dlgPrenda(pid){
     const tl = {}; TALLAS.forEach(t => { if (d.querySelector(`[data-t="${t}"]`).checked) tl[t] = Math.max(0, Math.round(num(d.querySelector(`[data-q="${t}"]`).value))); });
     if (!Object.keys(tl).length) return toast('Marca al menos una talla (o Unitalla)');
     const b = $('#pSave'); b.disabled = true; b.textContent = 'Guardando…';
-    try { const ids = []; for (const f of fotos) { if (f.id) ids.push(f.id); else if (assets) { try { ids.push((await assets.upload(f.blob)).id); } catch { toast('No se pudo subir una foto'); } } else toast('No se pudieron guardar las fotos en este dispositivo'); }
+    try { const ids = []; for (const f of fotos) { if (f.id) ids.push(f.id); else if (assets) { try { ids.push((await assets.upload(f.blob)).id); } catch { toast('No se pudo subir una foto'); } } else toast('Las fotos solo se pueden subir con permiso de edición'); }
       const q = {...p, id: pid || uid(), nombre, marca, genero: gen, categoria: $('#pCa').value === '__nuevo' ? '' : $('#pCa').value, color: $('#pCo').value.trim(),
         costo: num($('#pCost').value), precio: num($('#pPr').value), precioMayoreo: num($('#pMy').value), imgs: ids, creado: p.creado || Date.now()}; delete q.imgId; delete q.img;
       await setTallas(q, tl); d.close(); render(); toast('Prenda guardada'); }
@@ -356,7 +360,7 @@ function icsDe(r){ const c = S.C.find(x => x.id === r.cuentaId) || {}, [h, mi] =
 function dlgCalendario(r){ const {ini, fin, notas} = icsDe(r);
   const g = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent('DROPBY · ' + r.texto) + '&dates=' + ini + '/' + fin + '&details=' + encodeURIComponent(notas);
   abrirDlg(`<div class="dlg"><h3>Agregar al calendario</h3><p class="full" style="margin:0">${fmtF(r.fecha)} a las ${esc(r.hora)} · ${esc(r.texto)}</p>
-    <p class="note full" style="margin:0"><b>Calendario de Apple:</b> toca el botón y elige Calendario (o Guardar en Archivos y ábrelo desde ahí); se agrega con su aviso incluido.</p>
+    <p class="note full" style="margin:0"><b>Calendario de Apple:</b> toca el botón y elige Calendario (en el iPhone, o Guardar en Archivos y ábrelo); se agrega con su aviso incluido.</p>
     <button class="pri full" id="kIcs">Agregar a Calendario</button>
     <p class="note full" style="margin:0"><b>Google Calendar:</b> se abre con el evento listo para guardar.</p>
     <a class="full" href="${esc(g)}" target="_blank" rel="noopener" style="text-align:center;font-weight:650;color:var(--ink)">Abrir en Google Calendar</a></div>
@@ -389,7 +393,7 @@ function rMarcas(){
     return `<div class="card"><div class="card-h"><h3>${t}</h3></div><div class="card-b"><form class="row" data-add="${k}" style="flex-wrap:nowrap;margin-bottom:10px"><input placeholder="Nueva ${t === 'Marcas' ? 'marca' : 'categoría'}"><button class="pri">Añadir</button></form>
       <ul class="lst">${v.map((x, i) => { const n = S.P.filter(p => p[campo] === x).length; return `<li><span>${esc(x)} ${n ? `<small>· ${n} prenda${n !== 1 ? 's' : ''}</small>` : ''}</span>
         <button data-k="${k}" data-i="${i}" data-a="up" aria-label="Subir">↑</button><button data-k="${k}" data-i="${i}" data-a="ren">Renombrar</button><button class="dang" data-k="${k}" data-i="${i}" data-a="del">Eliminar</button></li>`; }).join('')}</ul></div></div>`; }).join('')
-    + `<div class="card"><div class="card-h"><h3>Respaldo</h3></div><div class="card-b"><p class="note" style="margin-top:0">Todo se guarda solo en este dispositivo y funciona sin internet. Con el respaldo pasas tus datos entre el iPhone y la app de la Mac.</p><div class="row"><button id="bBk3">Guardar o cargar respaldo</button></div></div></div>`;
+    + `<div class="card"><div class="card-h"><h3>Respaldo</h3></div><div class="card-b"><p class="note" style="margin-top:0">Todo se guarda solo y se sincroniza entre tu Mac y tu iPhone. Sin internet sigue funcionando y sube los cambios al conectarte. El respaldo es una copia de seguridad, compatible con la app de Python.</p><div class="row"><button id="bBk3">Guardar o cargar respaldo</button></div></div></div>`;
   $('#bBk3').onclick = dlgRespaldo; }
 $('#lists').addEventListener('submit', e => { e.preventDefault(); const f = e.target.closest('[data-add]'); if (!f) return; const k = f.dataset.add, inp = f.querySelector('input'), v = inp.value.trim(); if (!v) return;
   const l = CFG[k] || (CFG[k] = [...lista(k)]); if (l.some(x => x.toLowerCase() === v.toLowerCase())) return toast('Ya existe'); l.push(v); saveCfg(); inp.value = ''; rMarcas(); fillSelects(); toast(`“${v}” añadida`); });
@@ -403,7 +407,7 @@ async function quitarValor(k, v){ const campo = k === 'marcas' ? 'marca' : 'cate
 
 /* ================================================================ descargas, PDF, Excel, respaldo */
 async function bajar(nombre, data){ if (!downloads) return toast('Las descargas no están disponibles en esta vista');
-  try { await downloads.save({filename:nombre, data}); } catch (e) { if (!e || e.code !== 'declined') toast(e && e.code === 'host_unavailable' ? 'No se pudo guardar el archivo' : 'No se pudo descargar'); } }
+  try { await downloads.save({filename:nombre, data}); } catch (e) { if (!e || e.code !== 'declined') toast(e && e.code === 'host_unavailable' ? 'Esta app no puede guardar archivos: ábrela en el navegador' : 'No se pudo descargar'); } }
 const libs = {}; function lib(src, glob){ return libs[src] || (libs[src] = new Promise((r, j) => { const s = document.createElement('script'); s.src = src; s.onload = () => r(window[glob]); s.onerror = () => { delete libs[src]; j(new Error('No cargó ' + src)); }; document.head.appendChild(s); })); }
 function blobUrl(id){ return fetch(imgUrl(id)).then(r => { if (!r.ok) throw new Error('foto'); return r.blob(); }); }
 function recorte(blob, w, h, cy = .42){ return new Promise((res) => { const u = URL.createObjectURL(blob), im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
@@ -520,8 +524,9 @@ $('#bXlsV').onclick = async () => { try {
 
 /* respaldo compatible con la app de la Mac */
 $('#bBk').onclick = $('#bBk2').onclick = () => dlgRespaldo();
-function dlgRespaldo(){ abrirDlg(`<div class="dlg"><h3>Respaldo</h3><p class="full" style="margin:0">Todo se guarda solo en este dispositivo y funciona sin internet. El respaldo es el mismo archivo .json de la app de la Mac: guárdalo seguido en iCloud Drive y úsalo para pasar tus datos entre el iPhone y la Mac (al cargar uno se reemplaza todo lo de aquí).</p>
-  <button class="pri full" id="kSave">Guardar respaldo (.json, con fotos)</button><button class="full" id="kLoad">Cargar respaldo… (reemplaza todo lo actual)</button><p class="note full" id="kMsg" style="margin:0"></p></div><div class="dact"><button id="kOk">Cerrar</button></div>`);
+function dlgRespaldo(){ abrirDlg(`<div class="dlg"><h3>Respaldo</h3><p class="full" style="margin:0">Todo se guarda solo y se sincroniza entre tu Mac y tu iPhone; sin internet sigue funcionando. El respaldo es una copia de seguridad (.json, compatible con la app de Python). Cargar uno reemplaza todo, también en tus otros dispositivos.</p>
+  <button class="pri full" id="kSave">Guardar respaldo (.json, con fotos)</button><button class="full" id="kLoad">Cargar respaldo… (reemplaza todo lo actual)</button><p class="note full" id="kMsg" style="margin:0"></p></div><div class="dact">${window.DROPBY_SALIR ? '<button class="l dang" id="kOut">Cerrar sesión</button>' : ''}<button id="kOk">Cerrar</button></div>`);
+  if ($('#kOut')) $('#kOut').onclick = async () => { if (await ask('Cerrar sesión', 'Para volver a entrar necesitarás internet y tu contraseña. Tus datos quedan guardados en la nube.')) window.DROPBY_SALIR(); };
   $('#kOk').onclick = () => dlg.close();
   $('#kSave').onclick = async () => { const b = $('#kSave'); b.disabled = true; try { const prods = [];
     for (const [i, p] of ordenP().entries()) { b.textContent = `Preparando fotos ${i + 1}/${S.P.length}…`; const q = {...p}; delete q.imgs; delete q.imgId; q.tallas = tallasDe(p); q.stock = stockDe(p); const uris = [];
@@ -553,8 +558,8 @@ route();
   const st = $('#status'); const timer = setTimeout(() => { if (/Conectando/.test(st.textContent)) st.textContent = 'No se alcanza la base de datos todavía'; }, 10000);
   try { downloads = await claude.use('downloads'); } catch {} try { assets = await claude.use('assets'); } catch {}
   try { db = await claude.use('db'); } catch { db = null; }
-  if (!db) { clearTimeout(timer); st.textContent = 'No se pudo abrir el almacenamiento de este dispositivo'; return; }
-  let listos = 0; const ok = s => { if (!s.metadata || !s.metadata.fromCache) { if (++listos >= 6) { clearTimeout(timer); st.textContent = '✓ Guardado en este dispositivo · sin internet'; } } };
+  if (!db) { clearTimeout(timer); st.textContent = 'Inicia sesión para usar DROPBY'; return; }
+  let listos = 0; const ok = s => { if (!s.metadata || !s.metadata.fromCache) { if (++listos >= 6) { clearTimeout(timer); window.DROPBY_ESTADO ? window.DROPBY_ESTADO() : (st.textContent = '✓ Guardado'); } } };
   const err = e => { clearTimeout(timer); st.textContent = e && e.code === 'revoked' ? 'Se perdió el acceso a los datos' : 'Error al leer los datos'; };
   for (const [k, c] of Object.entries(COLS)) db.collection(c).onSnapshot(s => { S[k] = s.docs.map(x => ({...x.data(), id:x.id})); ok(s); render(); }, err);
   db.doc('config/general').onSnapshot(s => { if (s.exists) CFG = {...CFG, ...s.data()}; ok(s); render(); }, err);
