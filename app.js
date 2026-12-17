@@ -230,7 +230,7 @@ async function registrarVenta(items, tipo, cliente){
   if (falta.length && !await ask('Stock insuficiente', 'No alcanza el inventario de:\n' + falta.join('\n') + '\n\n¿Registrar la venta de todos modos?')) return null;
   const grupo = uid(), folio = nuevoFolio(), ts = Date.now(), fecha = today();
   for (const [i, x] of items.entries()) {
-    await put('V', {id:uid(), fecha, ts:ts + i, productoId:x.productoId, nombre:x.nombre, marca:x.marca, talla:tNom(x.talla), tipo, cantidad:x.cantidad, precioUnit:x.precioUnit, costoUnit:x.costoUnit, total:x.cantidad * x.precioUnit, ganancia:x.cantidad * (x.precioUnit - x.costoUnit), cliente, grupo, folio});
+    await put('V', {id:uid(), fecha, ts:ts + i, productoId:x.productoId, nombre:x.nombre, marca:x.marca, categoria:(S.P.find(y => y.id === x.productoId) || {}).categoria || '', color:(S.P.find(y => y.id === x.productoId) || {}).color || '', talla:tNom(x.talla), tipo, cantidad:x.cantidad, precioUnit:x.precioUnit, costoUnit:x.costoUnit, total:x.cantidad * x.precioUnit, ganancia:x.cantidad * (x.precioUnit - x.costoUnit), cliente, grupo, folio});
     await moverTalla(x.productoId, x.talla, -x.cantidad); }
   return {grupo, folio, total:totalDe(items)}; }
 $('#fSale').onsubmit = async e => { e.preventDefault();
@@ -426,12 +426,14 @@ const MOVIL = matchMedia('(pointer:coarse)').matches;
 function horaDe(ts){ if (!ts) return ''; const d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
 function ticketDeGrupo(g){ const vs = S.V.filter(v => (v.grupo || v.id) === g).sort((a, b) => (a.ts || 0) - (b.ts || 0)); const v = vs[0] || {};
   return {titulo:'Ticket de venta', folio:v.folio || '', fecha:v.fecha, hora:horaDe(v.ts), cliente:v.cliente, tipo:TIPO[v.tipo] || 'Menudeo',
-    items:vs.map(x => ({nombre:x.nombre, marca:x.marca, talla:x.talla, cantidad:+x.cantidad || 0, precioUnit:+x.precioUnit || 0})), total:vs.reduce((s, x) => s + (+x.total || 0), 0), pie:'¡Gracias por tu compra!'}; }
+    items:vs.map(x => ({productoId:x.productoId, categoria:x.categoria, color:x.color, nombre:x.nombre, marca:x.marca, talla:x.talla, cantidad:+x.cantidad || 0, precioUnit:+x.precioUnit || 0})), total:vs.reduce((s, x) => s + (+x.total || 0), 0), pie:'¡Gracias por tu compra!'}; }
 function ticketDeCuenta(c){ const i = infoC(c), its = itemsDe(c);
   return {titulo:{abierta:'Nota de venta a pagos', liquidada:'Ticket de venta · Liquidada', cancelada:'Venta cancelada'}[c.estado] || 'Nota de venta', folio:c.folio || 'P-' + String(c.id).slice(0, 6).toUpperCase(),
-    fecha:c.fecha, cliente:c.cliente, telefono:c.telefono, tipo:'A pagos', items:its.map(x => ({nombre:x.nombre, marca:x.marca, talla:x.talla, cantidad:+x.cantidad || 0, precioUnit:+x.precioUnit || 0})),
+    fecha:c.fecha, cliente:c.cliente, telefono:c.telefono, tipo:'A pagos', items:its.map(x => ({productoId:x.productoId, categoria:x.categoria, color:x.color, nombre:x.nombre, marca:x.marca, talla:x.talla, cantidad:+x.cantidad || 0, precioUnit:+x.precioUnit || 0})),
     total:+c.total || 0, abonos:abonosDe(c.id).map(a => ({fecha:a.fecha, monto:+a.monto || 0})), abonado:i.ab, saldo:Math.max(0, i.saldo), cancelada:c.estado === 'cancelada',
     pie:c.estado === 'abierta' ? '¡Gracias por tu preferencia!' : '¡Gracias por tu compra!'}; }
+function detalleTk(it){ const p = S.P.find(x => x.id === it.productoId) || {};
+  return [it.categoria || p.categoria, it.color || p.color, it.talla ? tNom(it.talla) : ''].map(v => String(v || '').trim()).filter(Boolean).join('-').toLowerCase(); }
 async function ticketPng(t){
   const W = 820, P = 56, SC = 2, F = '"Helvetica Neue",Helvetica,Arial,sans-serif', bruto = totalDe(t.items), n = piezasDe(t.items);
   const c = document.createElement('canvas'); c.width = W * SC; c.height = (900 + t.items.length * 66 + (t.abonos || []).length * 32) * SC;
@@ -451,7 +453,7 @@ async function ticketPng(t){
   for (const it of t.items) { const sub = money(it.cantidad * it.precioUnit);
     x.font = `600 22px ${F}`; const sw = x.measureText(sub).width;
     txt(fit(`${it.cantidad} × ${it.nombre}`, W - 2 * P - sw - 24, `600 22px ${F}`), P, y, {s:22, w:600}); txt(sub, W - P, y, {s:22, w:600, a:'right'}); y += 28;
-    txt(fit([it.marca, it.talla ? 'Talla ' + tNom(it.talla) : '', money(it.precioUnit) + ' c/u'].filter(Boolean).join(' · '), W - 2 * P, `400 18px ${F}`), P, y, {s:18, c:'#6b7280'}); y += 38; }
+    txt(fit(detalleTk(it), W - 2 * P, `400 18px ${F}`), P, y, {s:18, c:'#6b7280'}); y += 38; }
   corte(y - 6); y += 32;
   fila('Piezas', String(n), y); y += 32;
   if (bruto - t.total > .5) { fila('Subtotal', money(bruto), y); y += 32; fila('Descuento', '−' + money(bruto - t.total), y, {c:'#067647'}); y += 32; }
@@ -471,7 +473,7 @@ async function ticketPng(t){
   const o = document.createElement('canvas'); o.width = W * SC; o.height = Math.ceil(y * SC); o.getContext('2d').drawImage(c, 0, 0);
   return {blob:await new Promise(r => o.toBlob(r, 'image/png')), url:o.toDataURL('image/png'), w:o.width, h:o.height}; }
 function textoTicket(t){ return [`*DROPBY · ${t.titulo}*`, [t.folio ? 'Folio ' + t.folio : '', fmtF(t.fecha || today())].filter(Boolean).join(' · '), t.cliente ? 'Cliente: ' + t.cliente : '', '',
-  ...t.items.map(i => `${i.cantidad} × ${i.nombre}${i.talla ? ' (' + tNom(i.talla) + ')' : ''} — ${money(i.cantidad * i.precioUnit)}`), '', `*Total: ${money(t.total)}*`,
+  ...t.items.map(i => `${i.cantidad} × ${i.nombre} — ${money(i.cantidad * i.precioUnit)}${detalleTk(i) ? '\n   ' + detalleTk(i) : ''}`), '', `*Total: ${money(t.total)}*`,
   ...(t.abonos ? [`Abonado: ${money(t.abonado)}`, t.cancelada ? 'Venta cancelada' : t.saldo > .005 ? `*Saldo pendiente: ${money(t.saldo)}*` : 'Pagado por completo ✓'] : []),
   t.nota ? '\n' + t.nota : '', '', t.pie || ''].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n').trim(); }
 async function dlgTicket(t){
