@@ -195,30 +195,63 @@ function reducir(file, max, q){ return new Promise((res, rej) => { const u = URL
 /* ================================================================ ventas */
 function tallasVenta(){ const p = S.P.find(x => x.id === $('#sP').value), d = p ? tallasDe(p) : {}, cur = $('#sT').value;
   $('#sT').innerHTML = Object.entries(d).map(([t, n]) => `<option value="${t}">${tNom(t)} · ${n} disp.</option>`).join('');
-  if (cur in d) $('#sT').value = cur; else { const c = Object.entries(d).find(([, n]) => n > 0); if (c) $('#sT').value = c[0]; } }
-function precioSug(){ const p = S.P.find(x => x.id === $('#sP').value); if (p && document.activeElement !== $('#sU')) $('#sU').value = sTipo === 'mayoreo' ? may(p) : (+p.precio || 0); calcV(); }
-function calcV(){ const p = S.P.find(x => x.id === $('#sP').value), q = num($('#sQ').value), u = num($('#sU').value); $('#sTot').textContent = money(q * u); $('#sG').textContent = 'Ganancia ' + money(q * (u - (p ? +p.costo || 0 : 0))); }
-function setTipo(t){ sTipo = t; $('#sSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t)); $('#sU').blur(); precioSug(); }
+  const mismo = $('#sT').dataset.p === (p ? p.id : ''); $('#sT').dataset.p = p ? p.id : '';
+  if (mismo && cur in d) $('#sT').value = cur; else { const c = Object.entries(d).find(([, n]) => n > 0); if (c) $('#sT').value = c[0]; } }
+function precioSug(){ const p = S.P.find(x => x.id === $('#sP').value); if (p && document.activeElement !== $('#sU') && $('#sU').dataset.m !== '1') $('#sU').value = sugerido(p, sTipo); calcV(); }
+let carrito = [];
+const sugerido = (p, tipo) => tipo === 'mayoreo' ? may(p) : (+p.precio || 0);
+const piezasDe = its => its.reduce((s, x) => s + (+x.cantidad || 0), 0);
+const totalDe = its => its.reduce((s, x) => s + (+x.cantidad || 0) * (+x.precioUnit || 0), 0);
+function itemActual(){ const p = S.P.find(x => x.id === $('#sP').value); if (!p) return null; const t = $('#sT').value || Object.keys(tallasDe(p))[0] || 'UNITALLA';
+  return {productoId:p.id, nombre:p.nombre, marca:p.marca || '', color:p.color || '', talla:t, cantidad:Math.max(1, Math.round(num($('#sQ').value, 1))), precioUnit:num($('#sU').value), costoUnit:+p.costo || 0, manual:document.activeElement === $('#sU') || $('#sU').dataset.m === '1'}; }
+function calcV(){
+  const its = carrito.length ? carrito : [itemActual()].filter(Boolean), tot = totalDe(its), gan = its.reduce((s, x) => s + x.cantidad * (x.precioUnit - x.costoUnit), 0), n = piezasDe(its);
+  $('#sTot').textContent = money(tot); $('#sG').textContent = 'Ganancia ' + money(gan); $('#sTotL').textContent = carrito.length ? `Total · ${n} ${n === 1 ? 'pieza' : 'piezas'}` : 'Total';
+  $('#sGo').textContent = carrito.length ? `Guardar venta (${carrito.length} ${carrito.length === 1 ? 'prenda' : 'prendas'})` : 'Guardar venta';
+  $('#sCart').innerHTML = carrito.map((x, i) => `<div class="li"><span class="grow">${x.cantidad} × ${esc(x.nombre)} <span class="note">${esc([x.marca, tNom(x.talla), money(x.precioUnit) + ' c/u'].filter(Boolean).join(' · '))}</span></span><b>${money(x.cantidad * x.precioUnit)}</b><button type="button" class="x" data-qc="${i}" aria-label="Quitar">✕</button></div>`).join(''); }
+function setTipo(t){ sTipo = t; $('#sSeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t));
+  for (const x of carrito) { const p = S.P.find(y => y.id === x.productoId); if (p && !x.manual) x.precioUnit = sugerido(p, t); }
+  $('#sU').dataset.m = ''; $('#sU').blur(); precioSug(); }
+const autoMay = () => { const it = itemActual(); if (sTipo === 'menudeo' && piezasDe(carrito) + (it ? it.cantidad : 0) >= +CFG.min && +CFG.min > 0) setTipo('mayoreo'); };
 $('#sSeg').onclick = e => { const b = e.target.closest('[data-t]'); if (b) setTipo(b.dataset.t); };
-$('#sP').onchange = () => { tallasVenta(); $('#sU').blur(); precioSug(); };
-$('#sQ').oninput = () => { if (num($('#sQ').value) >= +CFG.min && sTipo === 'menudeo') setTipo('mayoreo'); calcV(); }; $('#sU').oninput = calcV;
-$('#fSale').onsubmit = async e => { e.preventDefault(); const p = S.P.find(x => x.id === $('#sP').value); if (!p) return toast('Elige una prenda');
-  const t = $('#sT').value || 'UNITALLA', hay = tallasDe(p)[t] || 0, q = Math.max(1, Math.round(num($('#sQ').value, 1))), u = num($('#sU').value), c = +p.costo || 0;
-  if (q > hay && !await ask('Stock insuficiente', `De la talla ${tNom(t)} hay ${hay}. ¿Registrar la venta de ${q} de todos modos?`)) return;
-  await put('V', {id:uid(), fecha:today(), ts:Date.now(), productoId:p.id, nombre:p.nombre, marca:p.marca, talla:tNom(t), tipo:sTipo, cantidad:q, precioUnit:u, costoUnit:c, total:q * u, ganancia:q * (u - c), cliente:$('#sC').value.trim()});
-  await moverTalla(p.id, t, -q); $('#sQ').value = 1; $('#sC').value = ''; setTipo('menudeo'); tallasVenta(); render(); toast('Venta registrada: ' + money(q * u)); };
+$('#sP').onchange = () => { tallasVenta(); $('#sU').dataset.m = ''; $('#sU').blur(); precioSug(); };
+$('#sT').onchange = calcV;
+$('#sQ').oninput = () => { autoMay(); calcV(); }; $('#sU').oninput = () => { $('#sU').dataset.m = '1'; calcV(); };
+$('#sAdd').onclick = () => { const it = itemActual(); if (!it) return toast('Elige una prenda');
+  const igual = carrito.find(x => x.productoId === it.productoId && x.talla === it.talla && x.precioUnit === it.precioUnit);
+  if (igual) igual.cantidad += it.cantidad; else carrito.push(it);
+  $('#sQ').value = 1; $('#sU').dataset.m = ''; autoMay(); precioSug(); toast(`Agregado: ${it.cantidad} × ${it.nombre}`); };
+$('#sCart').onclick = e => { const b = e.target.closest('[data-qc]'); if (!b) return; carrito.splice(+b.dataset.qc, 1); if (!carrito.length && sTipo === 'mayoreo') setTipo('menudeo'); else calcV(); };
+function nuevoFolio(){ const f = today().slice(2).replace(/-/g, ''), hoy = new Set(S.V.filter(v => v.folio && v.folio.startsWith(f)).map(v => v.folio)); let n = hoy.size + 1; while (hoy.has(f + '-' + pad(n))) n++; return f + '-' + pad(n); }
+async function registrarVenta(items, tipo, cliente){
+  if (!items.length) { toast('Agrega al menos una prenda'); return null; }
+  const pide = {}; for (const x of items) { const k = x.productoId + '|' + x.talla; pide[k] = (pide[k] || 0) + x.cantidad; }
+  const falta = Object.entries(pide).map(([k, q]) => { const [pid, t] = k.split('|'), p = S.P.find(y => y.id === pid), hay = p ? tallasDe(p)[t] || 0 : 0; return q > hay ? `${p ? p.nombre : '?'} (${tNom(t)}): pides ${q}, hay ${hay}` : null; }).filter(Boolean);
+  if (falta.length && !await ask('Stock insuficiente', 'No alcanza el inventario de:\n' + falta.join('\n') + '\n\n¿Registrar la venta de todos modos?')) return null;
+  const grupo = uid(), folio = nuevoFolio(), ts = Date.now(), fecha = today();
+  for (const [i, x] of items.entries()) {
+    await put('V', {id:uid(), fecha, ts:ts + i, productoId:x.productoId, nombre:x.nombre, marca:x.marca, talla:tNom(x.talla), tipo, cantidad:x.cantidad, precioUnit:x.precioUnit, costoUnit:x.costoUnit, total:x.cantidad * x.precioUnit, ganancia:x.cantidad * (x.precioUnit - x.costoUnit), cliente, grupo, folio});
+    await moverTalla(x.productoId, x.talla, -x.cantidad); }
+  return {grupo, folio, total:totalDe(items)}; }
+$('#fSale').onsubmit = async e => { e.preventDefault();
+  const its = carrito.length ? carrito : [itemActual()].filter(Boolean); if (!its.length) return toast('Elige una prenda');
+  const r = await registrarVenta(its.map(x => ({...x})), sTipo, $('#sC').value.trim()); if (!r) return;
+  carrito = []; $('#sQ').value = 1; $('#sC').value = ''; $('#sU').dataset.m = ''; setTipo('menudeo'); tallasVenta(); render(); toast('Venta registrada: ' + money(r.total));
+  dlgTicket(ticketDeGrupo(r.grupo)); };
 const enPer = (v, per = $('#per').value) => { const f = v.fecha || ''; return per === 'todo' || (per === 'hoy' ? f === today() : per === 'mes' ? f.slice(0, 7) === today().slice(0, 7) : f >= addDays(-6)); };
 $('#per').onchange = () => rVentas();
 function rVentas(){
+  $('#dlCliV').innerHTML = clientes().map(c => `<option value="${esc(c)}">`).join(''); calcV();
   const vs = S.V.filter(v => enPer(v)).sort((a, b) => (b.ts || 0) - (a.ts || 0)), tot = vs.reduce((s, v) => s + (+v.total || 0), 0), gan = vs.reduce((s, v) => s + (+v.ganancia || 0), 0);
   $('#sk').innerHTML = [['Vendido', money(tot)], ['Ganancia', money(gan)], ['Margen', pct(tot ? gan / tot : null)], ['Piezas', vs.reduce((s, v) => s + (+v.cantidad || 0), 0)],
     ['De mayoreo', pct(tot ? vs.filter(v => v.tipo === 'mayoreo').reduce((s, v) => s + (+v.total || 0), 0) / tot : null)]].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
   const by = {}; vs.forEach(v => { const k = v.marca || 'Sin marca'; by[k] = (by[k] || 0) + (+v.ganancia || 0); }); const arr = Object.entries(by).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...arr.map(x => Math.abs(x[1])));
   $('#gBars').innerHTML = arr.length ? arr.map(([k, g]) => `<div class="brow"><span>${esc(k)}</span><div class="btrack"><div class="bfill" style="width:${Math.max(2, Math.abs(g) / mx * 100)}%${g < 0 ? ';background:var(--bad)' : ''}"></div></div><b class="num">${money(g)}</b></div>`).join('') : '<p class="note">Sin ventas en este periodo.</p>';
   $('#vB').innerHTML = vs.map(v => `<tr><td>${fmtF(v.fecha)}</td><td>${esc(v.nombre)}<div class="note">${esc(v.marca)}</div></td><td>${esc(v.talla)}</td><td>${TIPO[v.tipo] || 'Menudeo'}</td><td class="num">${+v.cantidad || 0}</td>
-    <td class="num">${money(v.total)}</td><td class="num">${money(v.ganancia)}</td><td>${esc(v.cliente)}</td><td><button class="sm dang" data-dv="${esc(v.id)}">Borrar</button></td></tr>`).join('') || '<tr><td colspan="9" class="note">Sin ventas en este periodo.</td></tr>';
+    <td class="num">${money(v.total)}</td><td class="num">${money(v.ganancia)}</td><td>${esc(v.cliente)}</td><td style="white-space:nowrap"><button class="sm" data-tk="${esc(v.id)}">Ticket</button> <button class="sm dang" data-dv="${esc(v.id)}">Borrar</button></td></tr>`).join('') || '<tr><td colspan="9" class="note">Sin ventas en este periodo.</td></tr>';
 }
-$('#vB').onclick = async e => { const b = e.target.closest('[data-dv]'); if (!b) return; const v = S.V.find(x => x.id === b.dataset.dv); if (!v) return;
+$('#vB').onclick = async e => { const tk = e.target.closest('[data-tk]'); if (tk) { const v = S.V.find(x => x.id === tk.dataset.tk); if (v) dlgTicket(v.cuentaId && S.C.some(c => c.id === v.cuentaId) ? ticketDeCuenta(S.C.find(c => c.id === v.cuentaId)) : ticketDeGrupo(v.grupo || v.id)); return; }
+  const b = e.target.closest('[data-dv]'); if (!b) return; const v = S.V.find(x => x.id === b.dataset.dv); if (!v) return;
   if (v.cuentaId) return ask('Venta a pagos', 'Esta venta se registró al liquidarse una cuenta de Seguimiento de ventas. Para cambiarla, borra el abono o la cuenta desde ahí.', 'Entendido');
   if (!await ask('Borrar venta', `Se borrará la venta de ${v.cantidad} × ${v.nombre} y las piezas regresan al stock.`)) return;
   await del('V', v.id); const t = String(v.talla || '').toUpperCase(); await moverTalla(v.productoId, TALLAS.includes(t) ? t : '', +v.cantidad || 0); render(); toast('Venta borrada'); };
@@ -249,7 +282,7 @@ function rDet(){
   const c = S.C.find(x => x.id === sgSel), box = $('#sgD');
   if (!c) { box.innerHTML = '<p class="note" style="margin:0">Elige un cliente para ver sus abonos y recordatorios.</p>'; return; }
   const i = infoC(c), e = EST[c.estado] || EST.abierta, fr = +c.total > 0 ? Math.min(1, Math.max(0, i.ab / +c.total)) : 0, ab = c.estado === 'abierta';
-  box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><h3 style="font-size:20px">${esc(c.cliente)}</h3><span class="pill" style="color:${e[1]};background:${e[2]}">${e[0]}</span></div>
+  box.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><h3 style="font-size:20px">${esc(c.cliente)}</h3><span class="row" style="gap:8px;align-items:center"><button class="sm" id="bTkC">Ticket</button><span class="pill" style="color:${e[1]};background:${e[2]}">${e[0]}</span></span></div>
     <p class="note" style="margin:2px 0 10px">${esc([c.telefono, 'Desde ' + fmtF(c.fecha)].filter(Boolean).join(' · '))}</p>
     <div class="tot" style="display:block"><div class="row" style="justify-content:space-between;align-items:baseline"><span>Abonado ${money(i.ab)} de ${money(c.total)}</span><b style="color:${ab && i.saldo > .005 ? 'var(--bad)' : 'var(--ok)'}">Saldo ${money(Math.max(0, i.saldo))}</b></div>
     <div class="prog" style="margin-top:8px"><i style="width:${fr * 100}%"></i></div></div>
@@ -263,7 +296,7 @@ function rDet(){
       <button class="sm" data-cal="${esc(r.id)}" title="Agregar al calendario">📅</button><button class="x" data-dr="${esc(r.id)}" aria-label="Borrar">✕</button></div>`; }).join('') || '<p class="note">Sin recordatorios. Crea uno y agrégalo a tu calendario.</p>'}
     <div class="row" style="justify-content:space-between;margin-top:20px">${ab ? '<button id="bCanC">Cancelar venta</button>' : '<span></span>'}<button class="dang" id="bDelC">Eliminar</button></div>`;
   if (ab) { $('#bAbono').onclick = () => dlgAbono(c.id); $('#bRec').onclick = () => dlgRec(c.id); $('#bCanC').onclick = () => cancelarC(c.id); }
-  $('#bDelC').onclick = () => eliminarC(c.id);
+  $('#bDelC').onclick = () => eliminarC(c.id); $('#bTkC').onclick = () => dlgTicket(ticketDeCuenta(c));
 }
 $('#sgD').addEventListener('click', async e => {
   const a = e.target.closest('[data-da]'), r = e.target.closest('[data-dr]'), k = e.target.closest('[data-cal]');
@@ -299,11 +332,11 @@ function dlgCuenta(){
   const d = abrirDlg(`<form method="dialog" id="fC"><div class="dlg"><h3>Nueva venta a pagos</h3>
     <label>Cliente<input id="cCli" list="dlCli" required autocomplete="off"><datalist id="dlCli">${clientes().map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
     <label>Teléfono (opcional)<input id="cTel" inputmode="tel"></label><label>Fecha<input id="cFec" type="date" value="${today()}"></label><span></span>
-    <div class="full panel" style="margin:0;background:var(--soft)"><h3 style="font-size:14px">Agregar prenda</h3><div class="g2">
+    <div class="full panel" style="margin:0;background:var(--soft)"><h3 style="font-size:14px">Agregar prendas <span class="note" style="font-weight:400">· elige una, dale a Agregar y repite con todas las que quieras</span></h3><div class="g2">
       <label class="full">Prenda<select id="cP">${ps.map(p => `<option value="${esc(p.id)}">${esc(p.marca)} · ${esc(p.nombre)}${p.color ? ' · ' + esc(p.color) : ''}</option>`).join('')}</select></label>
       <label>Talla<select id="cT"></select></label><label>Cantidad<input id="cQ" type="number" min="1" value="1" inputmode="numeric"></label>
-      <label>Precio c/u<input id="cU" type="number" min="0" step="0.01" inputmode="decimal"></label><button type="button" class="pri" id="cAdd" style="align-self:end">Agregar</button></div></div>
-    <div class="full card scroll"><table><thead><tr><th>Prenda</th><th>Talla</th><th class="num">Cant.</th><th class="num">Subtotal</th><th></th></tr></thead><tbody id="cIt"></tbody></table></div>
+      <label>Precio c/u<input id="cU" type="number" min="0" step="0.01" inputmode="decimal"></label><button type="button" class="pri" id="cAdd" style="align-self:end">+ Agregar a la lista</button></div></div>
+    <p class="full note" id="cCnt" style="margin:0 0 -6px;font-weight:600">Prendas de esta venta</p><div class="full card scroll"><table><thead><tr><th>Prenda</th><th>Talla</th><th class="num">Cant.</th><th class="num">Subtotal</th><th></th></tr></thead><tbody id="cIt"></tbody></table></div>
     <label>Total acordado<input id="cTot" type="number" min="0" step="0.01" inputmode="decimal"></label><label>Enganche / primer abono<input id="cEng" type="number" min="0" step="0.01" inputmode="decimal"></label>
     <label class="full">Notas (opcional)<input id="cNota" placeholder="Paga cada quincena, etc."></label>
     <label class="ck full"><input type="checkbox" id="cDesc" checked> Descontar las prendas del inventario (quedan apartadas para el cliente)</label>
@@ -313,10 +346,11 @@ function dlgCuenta(){
     const c = Object.entries(dd).find(([, n]) => n > 0); if (c) $('#cT').value = c[0]; $('#cU').value = +p.precio || 0; };
   $('#cP').onchange = tallasP; tallasP();
   const pinta = () => { $('#cIt').innerHTML = items.map((x, i) => `<tr><td>${esc(x.nombre)}</td><td>${esc(x.talla)}</td><td class="num">${x.cantidad}</td><td class="num">${money(x.precioUnit * x.cantidad)}</td><td><button type="button" class="x" data-q="${i}">✕</button></td></tr>`).join('') || '<tr><td colspan="5" class="note">Agrega al menos una prenda.</td></tr>';
+    $('#cCnt').textContent = items.length ? `Prendas de esta venta: ${items.length} (${piezasDe(items)} piezas)` : 'Prendas de esta venta';
     if (!manual) $('#cTot').value = items.reduce((s, x) => s + x.precioUnit * x.cantidad, 0); };
   pinta();
   $('#cAdd').onclick = () => { const p = ps.find(x => x.id === $('#cP').value), t = $('#cT').value || 'UNITALLA';
-    items.push({productoId:p.id, nombre:p.nombre, marca:p.marca, talla:tNom(t), cantidad:Math.max(1, Math.round(num($('#cQ').value, 1))), precioUnit:num($('#cU').value), costoUnit:+p.costo || 0}); pinta(); };
+    items.push({productoId:p.id, nombre:p.nombre, marca:p.marca, talla:tNom(t), cantidad:Math.max(1, Math.round(num($('#cQ').value, 1))), precioUnit:num($('#cU').value), costoUnit:+p.costo || 0}); pinta(); $('#cQ').value = 1; toast(`Agregado: ${p.nombre}. Puedes agregar otra prenda`); };
   $('#cIt').onclick = e => { const b = e.target.closest('[data-q]'); if (b) { items.splice(+b.dataset.q, 1); pinta(); } };
   $('#cTot').oninput = () => manual = true; $('#cCan').onclick = () => d.close();
   $('#fC').onsubmit = async e => { e.preventDefault(); const nombre = $('#cCli').value.trim(), fecha = $('#cFec').value || today(), total = num($('#cTot').value);
@@ -378,14 +412,103 @@ function rMay(skip){
   const t = Math.max(1, cnt.ok + cnt.warn + cnt.bad);
   $('#mBars').innerHTML = [['Rentables', cnt.ok, 'var(--ok)'], ['Margen bajo', cnt.warn, 'var(--warn)'], ['Con pérdida', cnt.bad, 'var(--bad)']].map(([a, n, c]) => `<div class="brow"><span>${a}</span><div class="btrack"><div class="bfill" style="width:${n / t * 100}%;background:${c}"></div></div><b class="num">${n}</b></div>`).join('')
     + `<p class="note" style="margin:0">Margen mínimo aceptable: ${+CFG.marg}%. Mayoreo desde ${+CFG.min} piezas.</p>`;
-  sim(); }
+  tallasMay(); rPedido(); sim(); }
 function sim(){ const p = S.P.find(x => x.id === $('#mP').value); if (!p) { $('#mOut').innerHTML = ''; return; }
   const q = Math.max(1, num($('#mQ').value, 1)), dd = num($('#mD').value), u = Math.round((+p.precio || 0) * (1 - dd / 100)), m = margen(u, p.costo), st = estado(m), brk = +p.costo > 0 && +p.precio > 0 ? Math.floor((1 - p.costo / p.precio) * 100) : null;
   $('#mOut').innerHTML = `<div class="sk" style="margin:0;grid-template-columns:repeat(2,minmax(0,1fr))"><div><span>Precio por pieza</span><b>${money(u)}</b></div><div><span>Total del pedido</span><b>${money(u * q)}</b></div>
     <div><span>Tu ganancia</span><b style="color:var(--${st || 'ink'})">${money((u - (+p.costo || 0)) * q)}</b></div><div><span>Margen</span><b style="color:var(--${st || 'ink'})">${pct(m)}</b></div></div>
     <p class="note">${q < +CFG.min ? `Por debajo del mínimo de mayoreo (${+CFG.min} pzas). ` : ''}${q > stockDe(p) ? `Solo hay ${stockDe(p)} en stock. ` : ''}${brk != null ? `El descuento máximo antes de perder dinero es ${brk}%.` : ''}</p>`; }
 for (const [id, k, n] of [['#cDesc', 'desc', 1], ['#cMin', 'min', 1], ['#cMarg', 'marg', 1], ['#cCont', 'cont', 0]]) $(id).addEventListener('input', e => { CFG[k] = n ? num(e.target.value) : e.target.value; saveCfg(); if (k !== 'cont') rMay(e.target); });
-$('#mP').onchange = sim; $('#mQ').oninput = sim; $('#mD').oninput = e => { e.target.dataset.t = 1; sim(); };
+$('#mP').onchange = () => { tallasMay(); sim(); }; $('#mQ').oninput = sim; $('#mD').oninput = e => { e.target.dataset.t = 1; sim(); };
+
+/* ================================================================ tickets */
+const MOVIL = matchMedia('(pointer:coarse)').matches;
+function horaDe(ts){ if (!ts) return ''; const d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+function ticketDeGrupo(g){ const vs = S.V.filter(v => (v.grupo || v.id) === g).sort((a, b) => (a.ts || 0) - (b.ts || 0)); const v = vs[0] || {};
+  return {titulo:'Ticket de venta', folio:v.folio || '', fecha:v.fecha, hora:horaDe(v.ts), cliente:v.cliente, tipo:TIPO[v.tipo] || 'Menudeo',
+    items:vs.map(x => ({nombre:x.nombre, marca:x.marca, talla:x.talla, cantidad:+x.cantidad || 0, precioUnit:+x.precioUnit || 0})), total:vs.reduce((s, x) => s + (+x.total || 0), 0), pie:'¡Gracias por tu compra!'}; }
+function ticketDeCuenta(c){ const i = infoC(c), its = itemsDe(c);
+  return {titulo:{abierta:'Nota de venta a pagos', liquidada:'Ticket de venta · Liquidada', cancelada:'Venta cancelada'}[c.estado] || 'Nota de venta', folio:c.folio || 'P-' + String(c.id).slice(0, 6).toUpperCase(),
+    fecha:c.fecha, cliente:c.cliente, telefono:c.telefono, tipo:'A pagos', items:its.map(x => ({nombre:x.nombre, marca:x.marca, talla:x.talla, cantidad:+x.cantidad || 0, precioUnit:+x.precioUnit || 0})),
+    total:+c.total || 0, abonos:abonosDe(c.id).map(a => ({fecha:a.fecha, monto:+a.monto || 0})), abonado:i.ab, saldo:Math.max(0, i.saldo), cancelada:c.estado === 'cancelada',
+    pie:c.estado === 'abierta' ? '¡Gracias por tu preferencia!' : '¡Gracias por tu compra!'}; }
+async function ticketPng(t){
+  const W = 820, P = 56, SC = 2, F = '"Helvetica Neue",Helvetica,Arial,sans-serif', bruto = totalDe(t.items), n = piezasDe(t.items);
+  const c = document.createElement('canvas'); c.width = W * SC; c.height = (900 + t.items.length * 66 + (t.abonos || []).length * 32) * SC;
+  const x = c.getContext('2d'); x.scale(SC, SC); x.fillStyle = '#fff'; x.fillRect(0, 0, W, c.height); x.textBaseline = 'alphabetic';
+  const txt = (s, X, Y, o = {}) => { x.font = `${o.w || 400} ${o.s || 20}px ${F}`; x.fillStyle = o.c || '#111'; x.textAlign = o.a || 'left'; x.fillText(s, X, Y); };
+  const fit = (s, max, font) => { x.font = font; s = String(s ?? ''); if (x.measureText(s).width <= max) return s; while (s.length > 1 && x.measureText(s + '…').width > max) s = s.slice(0, -1); return s + '…'; };
+  const corte = Y => { x.strokeStyle = '#c7c9cf'; x.lineWidth = 1.5; x.setLineDash([7, 6]); x.beginPath(); x.moveTo(P, Y); x.lineTo(W - P, Y); x.stroke(); x.setLineDash([]); };
+  const fila = (a, b, Y, o = {}) => { txt(a, P, Y, {s:o.s || 20, c:o.lc || '#6b7280', w:o.lw}); txt(b, W - P, Y, {s:o.s || 20, w:o.w || 600, a:'right', c:o.c}); };
+  let y = 44;
+  try { const L = await logo('#111111'), im = await new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = L.d; }); const h = 96, w = h * L.ar; x.drawImage(im, (W - w) / 2, y, w, h); y += h + 46; }
+  catch { txt('DROPBY', W / 2, y + 60, {s:56, w:800, a:'center'}); y += 110; }
+  txt(t.titulo, W / 2, y, {s:30, w:700, a:'center', c:t.cancelada ? '#b42318' : '#111'}); y += 36;
+  txt([t.folio ? 'Folio ' + t.folio : '', fmtF(t.fecha || today()) + (t.hora ? ' · ' + t.hora : '')].filter(Boolean).join('   ·   '), W / 2, y, {s:19, c:'#6b7280', a:'center'}); y += 34;
+  corte(y); y += 40;
+  for (const [a, b] of [['Cliente', t.cliente], ['Teléfono', t.telefono], ['Tipo de venta', t.tipo]]) if (b) { fila(a, fit(b, W - 2 * P - 200, `600 20px ${F}`), y); y += 32; }
+  if (t.cliente || t.telefono || t.tipo) { y += 4; corte(y); y += 40; }
+  for (const it of t.items) { const sub = money(it.cantidad * it.precioUnit);
+    x.font = `600 22px ${F}`; const sw = x.measureText(sub).width;
+    txt(fit(`${it.cantidad} × ${it.nombre}`, W - 2 * P - sw - 24, `600 22px ${F}`), P, y, {s:22, w:600}); txt(sub, W - P, y, {s:22, w:600, a:'right'}); y += 28;
+    txt(fit([it.marca, it.talla ? 'Talla ' + tNom(it.talla) : '', money(it.precioUnit) + ' c/u'].filter(Boolean).join(' · '), W - 2 * P, `400 18px ${F}`), P, y, {s:18, c:'#6b7280'}); y += 38; }
+  corte(y - 6); y += 32;
+  fila('Piezas', String(n), y); y += 32;
+  if (bruto - t.total > .5) { fila('Subtotal', money(bruto), y); y += 32; fila('Descuento', '−' + money(bruto - t.total), y, {c:'#067647'}); y += 32; }
+  y += 10; txt('TOTAL', P, y, {s:26, w:700}); txt(money(t.total), W - P, y, {s:38, w:800, a:'right'}); y += 30;
+  if (t.abonos) { y += 8; corte(y); y += 40; txt('Abonos', P, y, {s:21, w:700}); y += 34;
+    if (!t.abonos.length) { txt('Sin abonos todavía', P, y, {s:19, c:'#6b7280'}); y += 32; }
+    for (const a of t.abonos) { fila(fmtF(a.fecha), money(a.monto), y, {s:19, w:500, c:'#111'}); y += 30; }
+    y += 6; fila('Total abonado', money(t.abonado), y); y += 40;
+    if (t.cancelada) { txt('Esta venta fue cancelada', W / 2, y, {s:22, w:700, a:'center', c:'#b42318'}); y += 20; }
+    else if (t.saldo > .005) { txt('Saldo pendiente', P, y, {s:24, w:700, c:'#b42318'}); txt(money(t.saldo), W - P, y, {s:32, w:800, a:'right', c:'#b42318'}); y += 20; }
+    else { txt('Pagado por completo ✓', W / 2, y, {s:24, w:700, a:'center', c:'#067647'}); y += 20; } }
+  if (t.nota) { y += 34; x.font = `400 18px ${F}`; let lin = ''; for (const w of String(t.nota).split(' ')) { if (x.measureText(lin + ' ' + w).width > W - 2 * P && lin) { txt(lin, W / 2, y, {s:18, c:'#6b7280', a:'center'}); y += 26; lin = w; } else lin = lin ? lin + ' ' + w : w; } if (lin) { txt(lin, W / 2, y, {s:18, c:'#6b7280', a:'center'}); y += 6; } }
+  y += 30; corte(y); y += 50;
+  txt(t.pie || '¡Gracias!', W / 2, y, {s:24, w:700, a:'center'}); y += 34;
+  if (CFG.cont) { txt(fit(CFG.cont, W - 2 * P, `400 19px ${F}`), W / 2, y, {s:19, c:'#6b7280', a:'center'}); y += 30; }
+  y += 30;
+  const o = document.createElement('canvas'); o.width = W * SC; o.height = Math.ceil(y * SC); o.getContext('2d').drawImage(c, 0, 0);
+  return {blob:await new Promise(r => o.toBlob(r, 'image/png')), url:o.toDataURL('image/png'), w:o.width, h:o.height}; }
+function textoTicket(t){ return [`*DROPBY · ${t.titulo}*`, [t.folio ? 'Folio ' + t.folio : '', fmtF(t.fecha || today())].filter(Boolean).join(' · '), t.cliente ? 'Cliente: ' + t.cliente : '', '',
+  ...t.items.map(i => `${i.cantidad} × ${i.nombre}${i.talla ? ' (' + tNom(i.talla) + ')' : ''} — ${money(i.cantidad * i.precioUnit)}`), '', `*Total: ${money(t.total)}*`,
+  ...(t.abonos ? [`Abonado: ${money(t.abonado)}`, t.cancelada ? 'Venta cancelada' : t.saldo > .005 ? `*Saldo pendiente: ${money(t.saldo)}*` : 'Pagado por completo ✓'] : []),
+  t.nota ? '\n' + t.nota : '', '', t.pie || ''].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n').trim(); }
+async function dlgTicket(t){
+  if (!t || !t.items.length) return toast('No hay prendas para el ticket');
+  const d = abrirDlg(`<div class="dlg"><h3>${esc(t.titulo)}</h3><div class="tkv" id="tkV"><p class="note">Generando ticket…</p></div></div>
+    <div class="dact"><button class="l" id="tkX">Cerrar</button><button id="tkW">WhatsApp (texto)</button><button id="tkPdf">PDF</button>${!MOVIL && window.ClipboardItem ? '<button id="tkC">Copiar imagen</button>' : ''}<button class="pri" id="tkS">${MOVIL ? 'Compartir imagen' : 'Descargar imagen'}</button></div>`);
+  $('#tkX').onclick = () => d.close();
+  const nom = 'ticket-dropby-' + (t.folio || t.fecha || today()).replace(/[^\w-]+/g, '-');
+  let img; try { img = await ticketPng(t); } catch (e) { $('#tkV').innerHTML = '<p class="note">No se pudo crear el ticket.</p>'; return; }
+  if (!d.open) return; $('#tkV').innerHTML = `<img src="${img.url}" alt="Ticket">`;
+  $('#tkS').onclick = () => bajar(nom + '.png', img.blob);
+  if ($('#tkC')) $('#tkC').onclick = async () => { try { await navigator.clipboard.write([new ClipboardItem({'image/png': img.blob})]); toast('Ticket copiado: pégalo en WhatsApp con ⌘V'); } catch { toast('No se pudo copiar; usa Descargar imagen'); } };
+  $('#tkPdf').onclick = async () => { try { const J = (await lib('jspdf.min.js', 'jspdf')).jsPDF, w = 80, h = w * img.h / img.w, doc = new J({unit:'mm', format:[w, h], orientation:'portrait'});
+    doc.addImage(img.url, 'PNG', 0, 0, w, h); await bajar(nom + '.pdf', doc.output('blob')); } catch (e) { toast('No se pudo crear el PDF'); } };
+  $('#tkW').onclick = () => { let tel = String(t.telefono || '').replace(/\D/g, ''); if (tel.length === 10) tel = '52' + tel;
+    window.open(`https://wa.me/${tel}?text=${encodeURIComponent(textoTicket(t))}`, '_blank'); }; }
+
+/* ================================================================ cotización de mayoreo */
+let pedido = [];
+function tallasMay(){ const p = S.P.find(x => x.id === $('#mP').value), dd = p ? tallasDe(p) : {}, cur = $('#mT').value;
+  $('#mT').innerHTML = Object.entries(dd).map(([t, n]) => `<option value="${t}">${tNom(t)} · ${n} disp.</option>`).join('');
+  const mismo = $('#mT').dataset.p === (p ? p.id : ''); $('#mT').dataset.p = p ? p.id : '';
+  if (mismo && cur in dd) $('#mT').value = cur; else { const c = Object.entries(dd).find(([, n]) => n > 0); if (c) $('#mT').value = c[0]; } }
+function rPedido(){ const n = piezasDe(pedido);
+  $('#mCart').innerHTML = pedido.length ? pedido.map((x, i) => `<div class="li"><span class="grow">${x.cantidad} × ${esc(x.nombre)} <span class="note">${esc([x.marca, tNom(x.talla), money(x.precioUnit) + ' c/u'].filter(Boolean).join(' · '))}</span></span><b>${money(x.cantidad * x.precioUnit)}</b><button type="button" class="x" data-qm="${i}" aria-label="Quitar">✕</button></div>`).join('')
+    + `<div class="li"><span class="grow"><b>Pedido: ${n} piezas</b>${n < +CFG.min ? ` <span class="note" style="color:var(--warn)">(mínimo de mayoreo: ${+CFG.min})</span>` : ''}</span><b>${money(totalDe(pedido))}</b><span style="width:28px"></span></div>` : '';
+  $('#mTk').disabled = $('#mGo').disabled = !pedido.length; }
+$('#mAdd').onclick = () => { const p = S.P.find(x => x.id === $('#mP').value); if (!p) return toast('Elige una prenda');
+  const q = Math.max(1, Math.round(num($('#mQ').value, 1))), u = Math.round((+p.precio || 0) * (1 - num($('#mD').value) / 100)), t = $('#mT').value || Object.keys(tallasDe(p))[0] || 'UNITALLA';
+  const igual = pedido.find(x => x.productoId === p.id && x.talla === t && x.precioUnit === u);
+  if (igual) igual.cantidad += q; else pedido.push({productoId:p.id, nombre:p.nombre, marca:p.marca || '', talla:t, cantidad:q, precioUnit:u, costoUnit:+p.costo || 0});
+  rPedido(); toast(`Agregado al pedido: ${q} × ${p.nombre}`); };
+$('#mCart').onclick = e => { const b = e.target.closest('[data-qm]'); if (b) { pedido.splice(+b.dataset.qm, 1); rPedido(); } };
+$('#mTk').onclick = () => dlgTicket({titulo:'Cotización de mayoreo', fecha:today(), cliente:$('#mC').value.trim(), tipo:'Mayoreo', items:pedido, total:totalDe(pedido),
+  nota:'Precios de mayoreo sujetos a disponibilidad de stock.', pie:'¡Gracias por tu preferencia!'});
+$('#mGo').onclick = async () => { const r = await registrarVenta(pedido.map(x => ({...x})), 'mayoreo', $('#mC').value.trim()); if (!r) return;
+  pedido = []; $('#mC').value = ''; rPedido(); render(); toast('Venta de mayoreo registrada: ' + money(r.total)); dlgTicket(ticketDeGrupo(r.grupo)); };
 
 /* ================================================================ marcas y categorías */
 function rMarcas(){

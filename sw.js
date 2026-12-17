@@ -1,5 +1,5 @@
 /* DROPBY: guarda la app para usarla sin internet y sirve las fotos guardadas en este dispositivo. */
-const VERSION = 'dropby-sync-v2';
+const VERSION = 'dropby-sync-v4';
 const ARCHIVOS = ['./', 'index.html', 'app.js', 'sync.js', 'config.js', 'firebase.js', 'logo.png', 'jspdf.min.js', 'exceljs.min.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())); });

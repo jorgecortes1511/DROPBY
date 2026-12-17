@@ -151,9 +151,11 @@ tbody tr:last-child td{border-bottom:0}
       <label class="full">Prenda<select id="sP"></select></label>
       <div class="full seg" id="sSeg"><button type="button" data-t="menudeo" aria-pressed="true">Menudeo</button><button type="button" data-t="mayoreo" aria-pressed="false">Mayoreo</button></div>
       <label>Talla<select id="sT"></select></label><label>Cantidad<input id="sQ" type="number" min="1" value="1" inputmode="numeric"></label>
-      <label>Precio por pieza<input id="sU" type="number" min="0" step="0.01" inputmode="decimal"></label><label>Cliente (opcional)<input id="sC"></label>
-      <div class="full tot"><span class="note">Total</span><b id="sTot">$0</b></div><span class="full note" id="sG">Ganancia $0</span>
-      <button class="pri full" type="submit">Guardar venta</button></form></div>
+      <label>Precio por pieza<input id="sU" type="number" min="0" step="0.01" inputmode="decimal"></label><button type="button" id="sAdd" style="align-self:end">+ Agregar a la venta</button>
+      <div class="full carro" id="sCart"></div>
+      <label class="full">Cliente (opcional)<input id="sC" list="dlCliV" autocomplete="off"><datalist id="dlCliV"></datalist></label>
+      <div class="full tot"><span class="note" id="sTotL">Total</span><b id="sTot">$0</b></div><span class="full note" id="sG">Ganancia $0</span>
+      <button class="pri full" type="submit" id="sGo">Guardar venta</button></form></div>
     <div class="card"><div class="card-h"><h3>Ganancia por marca</h3></div><div class="card-b bars" id="gBars"></div></div>
   </div>
   <div class="card scroll"><div class="card-h"><h3>Historial de ventas</h3></div><table class="stack"><thead><tr><th>Fecha</th><th>Prenda</th><th>Talla</th><th>Tipo</th><th class="num">Cant.</th><th class="num">Total</th><th class="num">Ganancia</th><th>Cliente</th><th></th></tr></thead><tbody id="vB"></tbody></table></div>
@@ -167,6 +169,9 @@ tbody tr:last-child td{border-bottom:0}
 .pill{font-size:11.5px;font-weight:650;padding:2px 8px;border-radius:99px;justify-self:end}
 .prog{height:8px;background:var(--line);border-radius:99px;overflow:hidden}.prog i{display:block;height:100%;background:var(--ok)}
 .det h4{margin:18px 0 6px;font-size:14px;display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.carro:empty{display:none}.carro{border:1px solid var(--line);border-radius:var(--r);background:var(--soft);padding:6px 12px}
+.carro .li{border-bottom:1px solid var(--line)}.carro .li:last-child{border-bottom:0}.carro .li b{font-variant-numeric:tabular-nums}
+.tkv{grid-column:1/-1;display:flex;justify-content:center;background:var(--soft);border-radius:var(--r);padding:12px;max-height:56vh;overflow:auto}.tkv img{width:min(340px,100%);height:auto;box-shadow:var(--sh);border-radius:6px}
 .li{display:flex;gap:10px;align-items:center;padding:5px 0;font-size:14px}.li .grow{flex:1}
 </style>
 <section class="view" id="v-seguimiento">
@@ -182,7 +187,11 @@ tbody tr:last-child td{border-bottom:0}
     <label style="width:140px">Margen mínimo (%)<input id="cMarg" type="number" min="0" max="90"></label><label style="flex:1 1 220px">Contacto para el PDF<input id="cCont" placeholder="WhatsApp o Instagram"></label></div>
     <p class="note" style="margin:8px 0 0">Si una prenda tiene precio de mayoreo propio se usa ese; si no, el menudeo menos el descuento base.</p></div>
   <div class="two">
-    <div class="card"><div class="card-h"><h3>Cotizador de pedido</h3></div><div class="card-b g2"><label class="full">Prenda<select id="mP"></select></label><label>Piezas<input id="mQ" type="number" min="1" value="12"></label><label>Descuento (%)<input id="mD" type="number" min="0" max="90"></label><div class="full" id="mOut"></div></div></div>
+    <div class="card"><div class="card-h"><h3>Cotizador de pedido</h3></div><div class="card-b g2"><label class="full">Prenda<select id="mP"></select></label><label>Piezas<input id="mQ" type="number" min="1" value="12"></label><label>Descuento (%)<input id="mD" type="number" min="0" max="90"></label><div class="full" id="mOut"></div>
+      <label>Talla<select id="mT"></select></label><button type="button" id="mAdd" style="align-self:end">+ Agregar al pedido</button>
+      <div class="full carro" id="mCart"></div>
+      <label class="full">Cliente (opcional)<input id="mC" list="dlCliV" autocomplete="off"></label>
+      <div class="full row" style="justify-content:flex-end"><button type="button" id="mTk">Cotización (ticket)</button><button type="button" class="pri" id="mGo">Registrar como venta</button></div></div></div>
     <div class="card"><div class="card-h"><h3>Resumen del catálogo</h3></div><div class="card-b bars" id="mBars"></div></div>
   </div>
   <div class="card scroll"><table class="stack"><thead><tr><th>Prenda</th><th class="num">Costo</th><th class="num">Menudeo</th><th class="num">Mayoreo</th><th class="num">Ganancia/pza</th><th class="num">Margen</th><th>Estado</th></tr></thead><tbody id="mB"></tbody></table></div>
