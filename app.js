@@ -432,11 +432,13 @@ function ticketDeCuenta(c){ const i = infoC(c), its = itemsDe(c);
     fecha:c.fecha, cliente:c.cliente, telefono:c.telefono, tipo:'A pagos', items:its.map(x => ({productoId:x.productoId, categoria:x.categoria, color:x.color, nombre:x.nombre, marca:x.marca, talla:x.talla, cantidad:+x.cantidad || 0, precioUnit:+x.precioUnit || 0})),
     total:+c.total || 0, abonos:abonosDe(c.id).map(a => ({fecha:a.fecha, monto:+a.monto || 0})), abonado:i.ab, saldo:Math.max(0, i.saldo), cancelada:c.estado === 'cancelada',
     pie:c.estado === 'abierta' ? '¡Gracias por tu preferencia!' : '¡Gracias por tu compra!'}; }
+async function fotoTk(it){ const p = S.P.find(x => x.id === it.productoId), id = p && fotosDe(p)[0]; if (!id) return null;
+  try { const b = await blobUrl(id), u = URL.createObjectURL(b); return await new Promise(r => { const im = new Image(); im.onload = () => { URL.revokeObjectURL(u); r(im); }; im.onerror = () => { URL.revokeObjectURL(u); r(null); }; im.src = u; }); } catch { return null; } }
 function detalleTk(it){ const p = S.P.find(x => x.id === it.productoId) || {};
   return [it.categoria || p.categoria, it.color || p.color, it.talla ? tNom(it.talla) : ''].map(v => String(v || '').trim()).filter(Boolean).join('-').toLowerCase(); }
 async function ticketPng(t){
   const W = 820, P = 56, SC = 2, F = '"Helvetica Neue",Helvetica,Arial,sans-serif', bruto = totalDe(t.items), n = piezasDe(t.items);
-  const c = document.createElement('canvas'); c.width = W * SC; c.height = (900 + t.items.length * 66 + (t.abonos || []).length * 32) * SC;
+  const c = document.createElement('canvas'); c.width = W * SC; c.height = (900 + t.items.length * 116 + (t.abonos || []).length * 32) * SC;
   const x = c.getContext('2d'); x.scale(SC, SC); x.fillStyle = '#fff'; x.fillRect(0, 0, W, c.height); x.textBaseline = 'alphabetic';
   const txt = (s, X, Y, o = {}) => { x.font = `${o.w || 400} ${o.s || 20}px ${F}`; x.fillStyle = o.c || '#111'; x.textAlign = o.a || 'left'; x.fillText(s, X, Y); };
   const fit = (s, max, font) => { x.font = font; s = String(s ?? ''); if (x.measureText(s).width <= max) return s; while (s.length > 1 && x.measureText(s + '…').width > max) s = s.slice(0, -1); return s + '…'; };
@@ -450,10 +452,15 @@ async function ticketPng(t){
   corte(y); y += 40;
   for (const [a, b] of [['Cliente', t.cliente], ['Teléfono', t.telefono], ['Tipo de venta', t.tipo]]) if (b) { fila(a, fit(b, W - 2 * P - 200, `600 20px ${F}`), y); y += 32; }
   if (t.cliente || t.telefono || t.tipo) { y += 4; corte(y); y += 40; }
-  for (const it of t.items) { const sub = money(it.cantidad * it.precioUnit);
-    x.font = `600 22px ${F}`; const sw = x.measureText(sub).width;
-    txt(fit(`${it.cantidad} × ${it.nombre}`, W - 2 * P - sw - 24, `600 22px ${F}`), P, y, {s:22, w:600}); txt(sub, W - P, y, {s:22, w:600, a:'right'}); y += 28;
-    txt(fit(detalleTk(it), W - 2 * P, `400 18px ${F}`), P, y, {s:18, c:'#6b7280'}); y += 38; }
+  const TH = 92, fotos = await Promise.all(t.items.map(it => fotoTk(it)));
+  for (const [k, it] of t.items.entries()) { const sub = money(it.cantidad * it.precioUnit), X = P + TH + 22, top = y - 22, im = fotos[k];
+    x.save(); x.beginPath(); x.roundRect ? x.roundRect(P, top, TH, TH, 12) : x.rect(P, top, TH, TH); x.clip();
+    if (im) { const r = Math.max(TH / im.width, TH / im.height), dw = im.width * r, dh = im.height * r; x.drawImage(im, P + (TH - dw) / 2, top + (TH - dh) * .4, dw, dh); }
+    else { x.fillStyle = '#f1f2f4'; x.fillRect(P, top, TH, TH); x.font = `600 13px ${F}`; x.fillStyle = '#9ca3af'; x.textAlign = 'center'; x.fillText('Sin foto', P + TH / 2, top + TH / 2 + 5); }
+    x.restore(); x.strokeStyle = '#e5e7eb'; x.lineWidth = 1; x.beginPath(); x.roundRect ? x.roundRect(P, top, TH, TH, 12) : x.rect(P, top, TH, TH); x.stroke();
+    x.font = `600 22px ${F}`; const sw = x.measureText(sub).width, ty = top + TH / 2 - 6;
+    txt(fit(`${it.cantidad} × ${it.nombre}`, W - P - X - sw - 24, `600 22px ${F}`), X, ty, {s:22, w:600}); txt(sub, W - P, ty, {s:22, w:600, a:'right'});
+    txt(fit(detalleTk(it), W - P - X, `400 18px ${F}`), X, ty + 30, {s:18, c:'#6b7280'}); y += TH + 20; }
   corte(y - 6); y += 32;
   fila('Piezas', String(n), y); y += 32;
   if (bruto - t.total > .5) { fila('Subtotal', money(bruto), y); y += 32; fila('Descuento', '−' + money(bruto - t.total), y, {c:'#067647'}); y += 32; }
