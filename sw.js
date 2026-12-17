@@ -1,8 +1,8 @@
 /* DROPBY: guarda la app para usarla sin internet y sirve las fotos guardadas en este dispositivo. */
-const VERSION = 'dropby-sync-v5';
+const VERSION = 'dropby-sync-v6';
 const ARCHIVOS = ['./', 'index.html', 'app.js', 'sync.js', 'config.js', 'firebase.js', 'logo.png', 'jspdf.min.js', 'exceljs.min.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
-self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())); });
+self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(ARCHIVOS.map(a => new Request(a, {cache: 'reload'})))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 
 function foto(id) {
@@ -26,7 +26,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   // Primero lo guardado (funciona sin internet); si hay internet, se actualiza en segundo plano.
   e.respondWith(caches.match(e.request, {ignoreSearch: true}).then(hit => {
-    const red = fetch(e.request).then(r => { if (r.ok) caches.open(VERSION).then(c => c.put(e.request, r.clone())); return r; }).catch(() => hit);
+    const red = fetch(e.request, {cache: 'no-cache'}).then(r => { if (r.ok) caches.open(VERSION).then(c => c.put(e.request, r.clone())); return r; }).catch(() => hit);
     return hit || red;
   }));
 });

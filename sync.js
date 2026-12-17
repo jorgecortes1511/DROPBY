@@ -135,8 +135,12 @@
   }
   if ('serviceWorker' in navigator) {
     const habia = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!habia && !sessionStorage.getItem('dropby-r')) { sessionStorage.setItem('dropby-r', 1); location.reload(); } });
+    navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => { r.update().catch(() => {}); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update().catch(() => {}); }); }).catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!habia) { if (!sessionStorage.getItem('dropby-r')) { sessionStorage.setItem('dropby-r', 1); location.reload(); } return; }
+      // Hay una versión nueva de la app: recarga cuando no estés en medio de algo.
+      const listo = () => !document.querySelector('dialog[open]') && !(document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName));
+      const intentar = () => listo() ? location.reload() : setTimeout(intentar, 1500); intentar(); });
   }
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
   iniciar().catch(e => { pantalla('<p style="margin:0;text-align:center">No se pudo iniciar: ' + String(e.message || e).replace(/[<>&]/g, '') + '</p>'); listo.r(null); });
