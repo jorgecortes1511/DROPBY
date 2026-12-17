@@ -434,6 +434,7 @@ function ticketDeCuenta(c){ const i = infoC(c), its = itemsDe(c);
     pie:c.estado === 'abierta' ? '¡Gracias por tu preferencia!' : '¡Gracias por tu compra!'}; }
 async function fotoTk(it){ const p = S.P.find(x => x.id === it.productoId), id = p && fotosDe(p)[0]; if (!id) return null;
   try { const b = await blobUrl(id), u = URL.createObjectURL(b); return await new Promise(r => { const im = new Image(); im.onload = () => { URL.revokeObjectURL(u); r(im); }; im.onerror = () => { URL.revokeObjectURL(u); r(null); }; im.src = u; }); } catch { return null; } }
+const nomTk = it => { const m = String(it.marca || '').trim(); return (m && !/^gen[eé]ric[oa]s?$/i.test(m) ? m + ' - ' : '') + (it.nombre || ''); };
 function detalleTk(it){ const p = S.P.find(x => x.id === it.productoId) || {};
   return [it.categoria || p.categoria, it.color || p.color, it.talla ? tNom(it.talla) : ''].map(v => String(v || '').trim()).filter(Boolean).join('-').toLowerCase(); }
 async function ticketPng(t){
@@ -459,7 +460,7 @@ async function ticketPng(t){
     else { x.fillStyle = '#f1f2f4'; x.fillRect(P, top, TH, TH); x.font = `600 13px ${F}`; x.fillStyle = '#9ca3af'; x.textAlign = 'center'; x.fillText('Sin foto', P + TH / 2, top + TH / 2 + 5); }
     x.restore(); x.strokeStyle = '#e5e7eb'; x.lineWidth = 1; x.beginPath(); x.roundRect ? x.roundRect(P, top, TH, TH, 12) : x.rect(P, top, TH, TH); x.stroke();
     x.font = `600 22px ${F}`; const sw = x.measureText(sub).width, ty = top + TH / 2 - 6;
-    txt(fit(`${it.cantidad} × ${it.nombre}`, W - P - X - sw - 24, `600 22px ${F}`), X, ty, {s:22, w:600}); txt(sub, W - P, ty, {s:22, w:600, a:'right'});
+    txt(fit(`${it.cantidad} × ${nomTk(it)}`, W - P - X - sw - 24, `600 22px ${F}`), X, ty, {s:22, w:600}); txt(sub, W - P, ty, {s:22, w:600, a:'right'});
     txt(fit(detalleTk(it), W - P - X, `400 18px ${F}`), X, ty + 30, {s:18, c:'#6b7280'}); y += TH + 20; }
   corte(y - 6); y += 32;
   fila('Piezas', String(n), y); y += 32;
@@ -480,7 +481,7 @@ async function ticketPng(t){
   const o = document.createElement('canvas'); o.width = W * SC; o.height = Math.ceil(y * SC); o.getContext('2d').drawImage(c, 0, 0);
   return {blob:await new Promise(r => o.toBlob(r, 'image/png')), url:o.toDataURL('image/png'), w:o.width, h:o.height}; }
 function textoTicket(t){ return [`*DROPBY · ${t.titulo}*`, [t.folio ? 'Folio ' + t.folio : '', fmtF(t.fecha || today())].filter(Boolean).join(' · '), t.cliente ? 'Cliente: ' + t.cliente : '', '',
-  ...t.items.map(i => `${i.cantidad} × ${i.nombre} — ${money(i.cantidad * i.precioUnit)}${detalleTk(i) ? '\n   ' + detalleTk(i) : ''}`), '', `*Total: ${money(t.total)}*`,
+  ...t.items.map(i => `${i.cantidad} × ${nomTk(i)} — ${money(i.cantidad * i.precioUnit)}${detalleTk(i) ? '\n   ' + detalleTk(i) : ''}`), '', `*Total: ${money(t.total)}*`,
   ...(t.abonos ? [`Abonado: ${money(t.abonado)}`, t.cancelada ? 'Venta cancelada' : t.saldo > .005 ? `*Saldo pendiente: ${money(t.saldo)}*` : 'Pagado por completo ✓'] : []),
   t.nota ? '\n' + t.nota : '', '', t.pie || ''].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n').trim(); }
 async function dlgTicket(t){
